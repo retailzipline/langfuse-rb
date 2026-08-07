@@ -34,6 +34,9 @@ Langfuse.configure do |config|
   # Oops, forgot to set keys
 end
 
+Langfuse.configured?
+# => false
+
 Langfuse.client
 # => Langfuse::ConfigurationError: public_key is required
 ```
@@ -45,7 +48,12 @@ Langfuse.configure do |config|
   config.public_key = ENV['LANGFUSE_PUBLIC_KEY']
   config.secret_key = ENV['LANGFUSE_SECRET_KEY']
 end
+
+Langfuse.configured?
+# => true
 ```
+
+Tracing misconfiguration never raises from `Langfuse.observe` or `Langfuse.start_observation` — invalid tracing settings (missing credentials, bad `batch_size`/`flush_interval`, non-callable `should_export_span`) degrade to no-op spans with a one-time warning naming the offending setting. Only `Langfuse.tracer_provider` and `Client.new` raise `ConfigurationError`.
 
 **Validation checklist:**
 - `public_key` present and starts with `pk-lf-`

@@ -56,6 +56,18 @@ RSpec.describe Langfuse do
     end
   end
 
+  describe ".configured?" do
+    it "returns true when configuration is valid" do
+      expect(described_class.configured?).to be true
+    end
+
+    it "returns false when configuration is invalid" do
+      described_class.reset!
+
+      expect(described_class.configured?).to be false
+    end
+  end
+
   describe ".client" do
     before do
       described_class.configure do |config|
@@ -456,13 +468,55 @@ RSpec.describe Langfuse do
         config.logger = logger
       end
 
-      expect(logger).to receive(:warn).once.with(/Langfuse tracing is disabled/)
+      expect(logger).to receive(:warn).once.with(/Langfuse tracing is disabled: public_key is required/)
 
       first = described_class.observe("first")
       second = described_class.observe("second")
 
       expect(first.otel_span.recording?).to be(false)
       expect(second.otel_span.recording?).to be(false)
+    end
+
+    it "warns once and uses a no-op tracer when batch_size is invalid" do
+      described_class.reset!
+      logger = instance_double(Logger, warn: nil)
+      described_class.configure do |config|
+        config.public_key = "pk_test"
+        config.secret_key = "sk_test"
+        config.batch_size = nil
+        config.logger = logger
+      end
+
+      expect(logger).to receive(:warn).once.with(/batch_size must be a positive Integer/)
+
+      observation = described_class.observe("test")
+
+      expect(observation.otel_span.recording?).to be(false)
+    end
+
+    it "degrades to a no-op tracer without crashing when logger is nil" do
+      described_class.reset!
+      described_class.configure do |config|
+        config.public_key = nil
+        config.logger = nil
+      end
+
+      observation = described_class.observe("test")
+
+      expect(observation.otel_span.recording?).to be(false)
+    end
+
+    it "keeps tracing enabled when only client config is invalid" do
+      described_class.reset!
+      described_class.configure do |config|
+        config.public_key = "pk_test"
+        config.secret_key = "sk_test"
+        config.cache_backend = :bogus
+      end
+
+      observation = described_class.observe("x")
+
+      expect(observation.otel_span.recording?).to be(true)
     end
 
     it "creates and returns observation without block" do

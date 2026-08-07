@@ -614,15 +614,45 @@ Langfuse.client
 # => Raises Langfuse::ConfigurationError: "public_key is required"
 ```
 
+To check validity without raising, use `Config#valid?` or the module-level `Langfuse.configured?`:
+
+```ruby
+Langfuse.configured?          # => false (before configure)
+
+Langfuse.configure do |config|
+  config.public_key = ENV["LANGFUSE_PUBLIC_KEY"]
+  config.secret_key = ENV["LANGFUSE_SECRET_KEY"]
+end
+
+Langfuse.configured?          # => true
+
+# Or directly on a config object:
+config = Langfuse::Config.new
+config.valid?                 # => false (no keys set)
+```
+
+Note: `configured?` and `valid?` reflect client configuration validity, not tracing readiness. Tracing settings (`batch_size`, `flush_interval`, `should_export_span`) are validated separately when tracing is set up — invalid values disable tracing with a one-time warning, while `configured?` can still return `true`.
+
 Validation rules:
 
-- `public_key` must be present
-- `secret_key` must be present
+- `public_key` must be a non-empty String
+- `secret_key` must be a non-empty String
+- `base_url` must be a non-empty String
+- `timeout`, `cache_max_size`, `cache_lock_timeout`, and `cache_refresh_threads` must be positive numbers
+- `cache_ttl` must be a non-negative number
+- `cache_stale_ttl` must be a non-negative number or `:indefinite`
 - `cache_backend` must be `:memory`, `:rails`, or `:auto`
 - If `:rails` is selected, or `:auto` resolves to `:rails`, Rails and `Rails.cache` must be available
 - `prompt_cache_observer` must respond to `#call` (if set)
 - `should_export_span` must respond to `#call` (if set)
 - `mask` must respond to `#call` (if set)
+
+Tracing readiness (checked lazily when tracing starts, and by `Langfuse.tracer_provider`):
+
+- `public_key`, `secret_key`, and `base_url` must be non-empty Strings
+- `should_export_span` must respond to `#call` (if set)
+- `batch_size` must be a positive Integer
+- `flush_interval` must be a positive number
 
 ## Accessing Current Configuration
 

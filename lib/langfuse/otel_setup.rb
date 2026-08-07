@@ -31,7 +31,7 @@ module Langfuse
       # @param config [Langfuse::Config] The Langfuse configuration
       # @return [OpenTelemetry::SDK::Trace::TracerProvider]
       def setup(config)
-        validate_tracing_config!(config)
+        config.validate_tracing!
         return existing_provider_for(config) if initialized?
 
         candidate_provider = nil
@@ -85,9 +85,9 @@ module Langfuse
       def existing_provider_for(config)
         snapshot = tracing_config_snapshot(config)
         if @config_snapshot == snapshot
-          config.logger.debug("Langfuse tracing already initialized; reusing existing tracer provider")
+          config.logger&.debug("Langfuse tracing already initialized; reusing existing tracer provider")
         else
-          config.logger.warn(
+          config.logger&.warn(
             "Langfuse tracing is already initialized. Changes to #{TRACING_CONFIG_FIELDS.join(', ')} " \
             "require Langfuse.reset! before they take effect."
           )
@@ -146,16 +146,7 @@ module Langfuse
 
       def log_initialized(config)
         mode = config.tracing_async ? "async" : "sync"
-        config.logger.info("Langfuse tracing initialized with OpenTelemetry (#{mode} mode)")
-      end
-
-      def validate_tracing_config!(config)
-        raise ConfigurationError, "public_key is required" if blank?(config.public_key)
-        raise ConfigurationError, "secret_key is required" if blank?(config.secret_key)
-        raise ConfigurationError, "base_url cannot be empty" if blank?(config.base_url)
-        return if config.should_export_span.nil? || config.should_export_span.respond_to?(:call)
-
-        raise ConfigurationError, "should_export_span must respond to #call"
+        config.logger&.info("Langfuse tracing initialized with OpenTelemetry (#{mode} mode)")
       end
 
       def tracing_config_snapshot(config)
@@ -164,10 +155,6 @@ module Langfuse
 
       def setup_mutex
         @setup_mutex ||= Mutex.new
-      end
-
-      def blank?(value)
-        value.nil? || value.empty?
       end
 
       def build_headers(public_key, secret_key)

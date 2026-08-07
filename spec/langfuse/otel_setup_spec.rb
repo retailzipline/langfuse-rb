@@ -79,6 +79,12 @@ RSpec.describe Langfuse::OtelSetup do
       expect(described_class.setup(config)).to equal(existing_provider)
     end
 
+    it "tolerates a nil logger during setup" do
+      config.logger = nil
+
+      expect { described_class.setup(config) }.not_to raise_error
+    end
+
     it "validates should_export_span in setup" do
       config.should_export_span = "bad"
 
@@ -183,7 +189,23 @@ RSpec.describe Langfuse::OtelSetup do
 
       expect { Langfuse.tracer_provider }.to raise_error(
         Langfuse::ConfigurationError,
-        /Langfuse tracing is disabled/
+        /Langfuse tracing is disabled: public_key is required/
+      )
+    end
+
+    it "raises from Langfuse.tracer_provider when batch_size is invalid" do
+      Langfuse.reset!
+      Langfuse.configure do |c|
+        c.public_key = config.public_key
+        c.secret_key = config.secret_key
+        c.base_url = config.base_url
+        c.batch_size = nil
+        c.logger = logger
+      end
+
+      expect { Langfuse.tracer_provider }.to raise_error(
+        Langfuse::ConfigurationError,
+        /batch_size/
       )
     end
 

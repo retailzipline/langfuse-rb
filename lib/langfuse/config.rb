@@ -176,29 +176,46 @@ module Langfuse
     #
     # @raise [ConfigurationError] if configuration is invalid
     # @return [void]
-    # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
     def validate!
-      raise ConfigurationError, "public_key is required" if public_key.nil? || public_key.empty?
-      raise ConfigurationError, "secret_key is required" if secret_key.nil? || secret_key.empty?
-      raise ConfigurationError, "base_url cannot be empty" if base_url.nil? || base_url.empty?
-      raise ConfigurationError, "timeout must be positive" if timeout.nil? || timeout <= 0
-      raise ConfigurationError, "cache_ttl must be non-negative" if cache_ttl.nil? || cache_ttl.negative?
-      raise ConfigurationError, "cache_max_size must be positive" if cache_max_size.nil? || cache_max_size <= 0
-
-      if cache_lock_timeout.nil? || cache_lock_timeout <= 0
-        raise ConfigurationError,
-              "cache_lock_timeout must be positive"
-      end
-
+      validate_connection_settings!
+      validate_positive_number!("timeout", timeout)
+      validate_non_negative_number!("cache_ttl", cache_ttl)
+      validate_positive_number!("cache_max_size", cache_max_size)
+      validate_positive_number!("cache_lock_timeout", cache_lock_timeout)
       validate_swr_config!
-
       validate_cache_backend!
       validate_prompt_cache_observer!
       validate_sample_rate!
       validate_should_export_span!
       validate_mask!
     end
-    # rubocop:enable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+
+    # Check whether the configuration is valid without raising.
+    #
+    # @return [Boolean] +true+ if valid, +false+ otherwise
+    def valid?
+      validate!
+
+      true
+    rescue Langfuse::ConfigurationError
+      false
+    end
+
+    # Validate only the settings tracing setup and export consume.
+    #
+    # Deliberately narrower than {#validate!}: invalid cache/client settings
+    # must never disable tracing (parity with the Python and JS SDKs), and
+    # tracing-only settings like batch_size never fail client validation.
+    #
+    # @api private
+    # @raise [ConfigurationError] with a message naming the offending tracing setting
+    # @return [void]
+    def validate_tracing!
+      validate_connection_settings!
+      validate_should_export_span!
+      validate_batch_size!
+      validate_flush_interval!
+    end
 
     # Normalize stale_ttl value
     #
@@ -244,6 +261,48 @@ module Langfuse
       @mask = nil
     end
 
+    # The keys and URL identifying the Langfuse backend — required by both
+    # client validation and tracing readiness.
+    def validate_connection_settings!
+      validate_required_string!("public_key", public_key)
+      validate_required_string!("secret_key", secret_key)
+      validate_required_string!("base_url", base_url, message: "base_url cannot be empty")
+    end
+
+    # Type checks precede comparisons so bad types raise ConfigurationError
+    # instead of leaking ArgumentError/NoMethodError through #valid?.
+    def validate_required_string!(name, value, message: "#{name} is required")
+      return if value.is_a?(String) && !value.empty?
+
+      raise ConfigurationError, message
+    end
+
+    def validate_positive_number!(name, value)
+      return if value.is_a?(Numeric) && value.positive?
+
+      raise ConfigurationError, "#{name} must be positive"
+    end
+
+    def validate_non_negative_number!(name, value)
+      return if value.is_a?(Numeric) && !value.negative?
+
+      raise ConfigurationError, "#{name} must be non-negative"
+    end
+
+    # SpanProcessor computes batch_size * 2 and flush_interval * 1000, so both
+    # must be type-checked before tracing setup to avoid crashes mid-export.
+    def validate_batch_size!
+      return if batch_size.is_a?(Integer) && batch_size.positive?
+
+      raise ConfigurationError, "batch_size must be a positive Integer"
+    end
+
+    def validate_flush_interval!
+      return if flush_interval.is_a?(Numeric) && flush_interval.positive?
+
+      raise ConfigurationError, "flush_interval must be a positive number"
+    end
+
     def validate_cache_backend!
       valid_backends = %i[memory rails auto]
       return if valid_backends.include?(cache_backend)
@@ -277,17 +336,16 @@ module Langfuse
               "cache_stale_ttl must be non-negative or :indefinite"
       end
 
-      # Validate numeric values are non-negative
-      return unless cache_stale_ttl.is_a?(Integer) && cache_stale_ttl.negative?
+      # Accept :indefinite or any non-negative numeric value; reject everything else
+      return if cache_stale_ttl == :indefinite
+      return if cache_stale_ttl.is_a?(Numeric) && !cache_stale_ttl.negative?
 
       raise ConfigurationError,
             "cache_stale_ttl must be non-negative or :indefinite"
     end
 
     def validate_refresh_threads!
-      return unless cache_refresh_threads.nil? || cache_refresh_threads <= 0
-
-      raise ConfigurationError, "cache_refresh_threads must be positive"
+      validate_positive_number!("cache_refresh_threads", cache_refresh_threads)
     end
 
     def validate_sample_rate!

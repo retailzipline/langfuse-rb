@@ -209,6 +209,32 @@ RSpec.describe Langfuse::Config do
           "timeout must be positive"
         )
       end
+
+      it "raises ConfigurationError instead of ArgumentError when timeout is a String" do
+        config.timeout = "5"
+        expect { config.validate! }.to raise_error(
+          Langfuse::ConfigurationError,
+          "timeout must be positive"
+        )
+      end
+    end
+
+    context "when fields have invalid types" do
+      it "raises ConfigurationError when cache_ttl is a Symbol" do
+        config.cache_ttl = :sixty
+        expect { config.validate! }.to raise_error(
+          Langfuse::ConfigurationError,
+          "cache_ttl must be non-negative"
+        )
+      end
+
+      it "raises ConfigurationError when public_key is not a String" do
+        config.public_key = 123
+        expect { config.validate! }.to raise_error(
+          Langfuse::ConfigurationError,
+          "public_key is required"
+        )
+      end
     end
 
     context "when should_export_span is invalid" do
@@ -386,6 +412,19 @@ RSpec.describe Langfuse::Config do
         config.cache_stale_ttl = :indefinite
         expect { config.validate! }.not_to raise_error
       end
+
+      it "raises ConfigurationError when a String" do
+        config.cache_stale_ttl = "abc"
+        expect { config.validate! }.to raise_error(
+          Langfuse::ConfigurationError,
+          /cache_stale_ttl/
+        )
+      end
+
+      it "allows non-negative Float values" do
+        config.cache_stale_ttl = 30.5
+        expect { config.validate! }.not_to raise_error
+      end
     end
 
     context "when cache_refresh_threads is invalid" do
@@ -452,6 +491,138 @@ RSpec.describe Langfuse::Config do
         config.cache_stale_while_revalidate = false
         expect { config.validate! }.not_to raise_error
       end
+    end
+  end
+
+  describe "#valid?" do
+    let(:config) do
+      described_class.new do |c|
+        c.public_key = "pk_test"
+        c.secret_key = "sk_test"
+      end
+    end
+
+    it "returns true when configuration is valid" do
+      expect(config.valid?).to be true
+    end
+
+    it "returns false without raising when configuration is invalid" do
+      config.public_key = nil
+
+      expect(config.valid?).to be false
+    end
+
+    it "returns false without raising when timeout is a String" do
+      config.timeout = "5"
+
+      expect(config.valid?).to be false
+    end
+
+    it "returns false without raising when cache_refresh_threads is a Symbol" do
+      config.cache_refresh_threads = :many
+
+      expect(config.valid?).to be false
+    end
+
+    it "stays true when batch_size is invalid (tracing-only setting)" do
+      config.batch_size = nil
+
+      expect(config.valid?).to be true
+    end
+  end
+
+  describe "#validate_tracing!" do
+    let(:config) do
+      described_class.new do |c|
+        c.public_key = "pk_test"
+        c.secret_key = "sk_test"
+      end
+    end
+
+    it "passes with valid credentials and default tracing settings" do
+      expect { config.validate_tracing! }.not_to raise_error
+    end
+
+    it "raises when public_key is missing" do
+      config.public_key = nil
+      expect { config.validate_tracing! }.to raise_error(
+        Langfuse::ConfigurationError,
+        "public_key is required"
+      )
+    end
+
+    it "raises when secret_key is empty" do
+      config.secret_key = ""
+      expect { config.validate_tracing! }.to raise_error(
+        Langfuse::ConfigurationError,
+        "secret_key is required"
+      )
+    end
+
+    it "raises when base_url is empty" do
+      config.base_url = ""
+      expect { config.validate_tracing! }.to raise_error(
+        Langfuse::ConfigurationError,
+        "base_url cannot be empty"
+      )
+    end
+
+    it "raises when should_export_span is not callable" do
+      config.should_export_span = "not callable"
+      expect { config.validate_tracing! }.to raise_error(
+        Langfuse::ConfigurationError,
+        "should_export_span must respond to #call"
+      )
+    end
+
+    it "raises when batch_size is nil" do
+      config.batch_size = nil
+      expect { config.validate_tracing! }.to raise_error(
+        Langfuse::ConfigurationError,
+        "batch_size must be a positive Integer"
+      )
+    end
+
+    it "raises when batch_size is a String" do
+      config.batch_size = "50"
+      expect { config.validate_tracing! }.to raise_error(
+        Langfuse::ConfigurationError,
+        "batch_size must be a positive Integer"
+      )
+    end
+
+    it "raises when batch_size is zero" do
+      config.batch_size = 0
+      expect { config.validate_tracing! }.to raise_error(
+        Langfuse::ConfigurationError,
+        "batch_size must be a positive Integer"
+      )
+    end
+
+    it "raises when flush_interval is nil" do
+      config.flush_interval = nil
+      expect { config.validate_tracing! }.to raise_error(
+        Langfuse::ConfigurationError,
+        "flush_interval must be a positive number"
+      )
+    end
+
+    it "raises when flush_interval is negative" do
+      config.flush_interval = -1
+      expect { config.validate_tracing! }.to raise_error(
+        Langfuse::ConfigurationError,
+        "flush_interval must be a positive number"
+      )
+    end
+
+    it "does not raise for an invalid cache_backend (tracing is orthogonal)" do
+      config.cache_backend = :bogus
+      expect { config.validate_tracing! }.not_to raise_error
+    end
+
+    it "does not raise for an invalid timeout (tracing is orthogonal)" do
+      config.timeout = "5"
+      expect { config.validate_tracing! }.not_to raise_error
     end
   end
 

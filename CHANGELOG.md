@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `Config#valid?` and `Langfuse.configured?` — non-raising client-config validity predicates. Note: these reflect client configuration validity, not tracing readiness.
+
+### Changed
+- Tracing readiness now also validates `batch_size` (positive Integer) and `flush_interval` (positive number); invalid values disable tracing with a one-time specific warning instead of crashing span-processor setup. `Langfuse.tracer_provider` errors and the tracing-disabled warning now name the specific invalid setting.
+
+### Fixed
+- `Config#validate!` raises `ConfigurationError` instead of leaking `ArgumentError`/`NoMethodError` for non-numeric numeric fields and non-string credentials; string/bogus `cache_stale_ttl` values no longer silently pass validation.
+
 ## [0.10.1] - 2026-05-05
 
 ### Changed
