@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `Config#valid?` and `Langfuse.configured?` — non-raising client-config validity predicates. Note: these reflect client configuration validity, not tracing readiness.
+- `ScoreClient#create!`, `Client#create_score!`, and `Langfuse.create_score!` — synchronous score creation that bypasses the in-memory queue and trace-sampling gate, sending immediately and raising (`UnauthorizedError`/`ApiError`) on delivery failure. For standalone scores arriving out-of-band (e.g. user feedback) where the caller needs to know the outcome to decide whether to retry, as opposed to `create`'s fire-and-forget batching.
 
 ### Changed
 - Tracing readiness now also validates `batch_size` (positive Integer) and `flush_interval` (positive number); invalid values disable tracing with a one-time specific warning instead of crashing span-processor setup. `Langfuse.tracer_provider` errors and the tracing-disabled warning now name the specific invalid setting.
