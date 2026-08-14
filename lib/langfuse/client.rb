@@ -55,6 +55,7 @@ module Langfuse
     # @!method list_datasets(page: nil, limit: nil)
     # @!method get_dataset_run(dataset_name:, run_name:)
     # @!method create_dataset_run_item(**)
+    # @!method push_to_annotation_queue(**)
     def_delegators :api_client,
                    :list_prompts,
                    :invalidate_prompt_cache,
@@ -70,7 +71,8 @@ module Langfuse
                    :list_scores,
                    :list_datasets,
                    :get_dataset_run,
-                   :create_dataset_run_item
+                   :create_dataset_run_item,
+                   :push_to_annotation_queue
 
     # Initialize a new Langfuse client
     #

@@ -2456,6 +2456,77 @@ RSpec.describe Langfuse::ApiClient do
     end
   end
 
+  describe "#push_to_annotation_queue" do
+    let(:queue_item_response) do
+      {
+        "id" => "item-1",
+        "queueId" => "queue-123",
+        "objectId" => "trace-abc",
+        "objectType" => "TRACE",
+        "status" => "PENDING"
+      }
+    end
+
+    context "with successful response" do
+      before do
+        stub_request(:post, "#{base_url}/api/public/annotation-queues/queue-123/items")
+          .to_return(
+            status: 200,
+            body: queue_item_response.to_json,
+            headers: { "Content-Type" => "application/json" }
+          )
+      end
+
+      it "returns the created queue item" do
+        result = api_client.push_to_annotation_queue(
+          queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE"
+        )
+        expect(result["id"]).to eq("item-1")
+      end
+
+      it "sends required camelCase fields" do
+        api_client.push_to_annotation_queue(
+          queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE"
+        )
+        expect(
+          a_request(:post, "#{base_url}/api/public/annotation-queues/queue-123/items")
+            .with(body: hash_including("objectId" => "trace-abc", "objectType" => "TRACE"))
+        ).to have_been_made.once
+      end
+
+      it "URL-encodes the queue id" do
+        stub_request(:post, "#{base_url}/api/public/annotation-queues/queue%2F123/items")
+          .to_return(
+            status: 200,
+            body: queue_item_response.to_json,
+            headers: { "Content-Type" => "application/json" }
+          )
+
+        api_client.push_to_annotation_queue(
+          queue_id: "queue/123", object_id: "trace-abc", object_type: "TRACE"
+        )
+        expect(
+          a_request(:post, "#{base_url}/api/public/annotation-queues/queue%2F123/items")
+        ).to have_been_made.once
+      end
+    end
+
+    context "when network error occurs" do
+      before do
+        stub_request(:post, "#{base_url}/api/public/annotation-queues/queue-123/items")
+          .to_timeout
+      end
+
+      it "raises ApiError" do
+        expect do
+          api_client.push_to_annotation_queue(
+            queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE"
+          )
+        end.to raise_error(Langfuse::ApiError, /HTTP request failed/)
+      end
+    end
+  end
+
   describe "#get_dataset_run" do
     let(:dataset_name) { "evaluation suite/qa" }
     let(:run_name) { "baseline v1/run-a" }

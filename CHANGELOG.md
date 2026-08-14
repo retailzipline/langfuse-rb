@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `ApiClient#push_to_annotation_queue`, `Client#push_to_annotation_queue`, and `Langfuse.push_to_annotation_queue` — adds a trace, observation, or session to an annotation queue for human review.
+
 ## [0.12.0] - 2026-08-20
 
 ### Changed
