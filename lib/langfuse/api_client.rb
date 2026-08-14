@@ -328,6 +328,23 @@ module Langfuse
       request(:post, "/api/public/dataset-run-items", body: payload)
     end
 
+    # Add an item to an annotation queue for human review. The item starts
+    # "PENDING" server-side - there is no reason to add an already-reviewed item.
+    #
+    # @param queue_id [String] Annotation queue ID (required)
+    # @param object_id [String] ID of the trace, observation, or session to add (required)
+    # @param object_type [String] One of "TRACE", "OBSERVATION", or "SESSION" (required)
+    # @return [Hash] The created annotation queue item data
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   api_client.push_to_annotation_queue(queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE")
+    def push_to_annotation_queue(queue_id:, object_id:, object_type:)
+      payload = { objectId: object_id, objectType: object_type }
+      request(:post, "/api/public/annotation-queues/#{URI.encode_uri_component(queue_id)}/items", body: payload)
+    end
+
     # Fetch a dataset run by dataset and run name
     #
     # @param dataset_name [String] Dataset name (required)

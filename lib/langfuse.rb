@@ -308,6 +308,22 @@ module Langfuse
     end
     # rubocop:enable Metrics/ParameterLists
 
+    # Add a trace, observation, or session to an annotation queue for human review. The item
+    # starts "PENDING" server-side - there is no reason to add an already-reviewed item.
+    #
+    # @param queue_id [String] Annotation queue ID (required)
+    # @param object_id [String] ID of the trace, observation, or session to add (required)
+    # @param object_type [String] One of "TRACE", "OBSERVATION", or "SESSION" (required)
+    # @return [Hash] The created annotation queue item data
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   Langfuse.push_to_annotation_queue(queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE")
+    def push_to_annotation_queue(queue_id:, object_id:, object_type:)
+      client.push_to_annotation_queue(queue_id: queue_id, object_id: object_id, object_type: object_type)
+    end
+
     # Create a score for the currently active observation (from OTel span)
     #
     # Extracts observation_id and trace_id from the active OpenTelemetry span.

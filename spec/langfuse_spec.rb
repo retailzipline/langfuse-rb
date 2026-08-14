@@ -317,6 +317,29 @@ RSpec.describe Langfuse do
     end
   end
 
+  describe ".push_to_annotation_queue" do
+    it "forwards the full kwarg set to client" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+
+      expect(client).to receive(:push_to_annotation_queue).with(
+        queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE"
+      )
+
+      described_class.push_to_annotation_queue(queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE")
+    end
+
+    it "propagates errors from client#push_to_annotation_queue instead of swallowing them" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+      allow(client).to receive(:push_to_annotation_queue).and_raise(Langfuse::ApiError, "boom")
+
+      expect do
+        described_class.push_to_annotation_queue(queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE")
+      end.to raise_error(Langfuse::ApiError, "boom")
+    end
+  end
+
   describe ".create_trace_id" do
     it "delegates to TraceId.create with no seed" do
       trace_id = described_class.create_trace_id
