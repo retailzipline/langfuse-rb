@@ -2445,6 +2445,114 @@ RSpec.describe Langfuse::Client do
     end
   end
 
+  describe "#annotation_queue_item?" do
+    let(:client) { described_class.new(valid_config) }
+    let(:base_url) { valid_config.base_url }
+
+    def stub_items_page(page:, total_pages:, items: [])
+      stub_request(:get, "#{base_url}/api/public/annotation-queues/queue-123/items")
+        .with(query: hash_including("page" => page.to_s))
+        .to_return(
+          status: 200,
+          body: { "data" => items, "meta" => { "totalPages" => total_pages } }.to_json,
+          headers: { "Content-Type" => "application/json" }
+        )
+    end
+
+    context "when the object has an item on the first page" do
+      before { stub_items_page(page: 1, total_pages: 3, items: [{ "objectId" => "trace-abc" }]) }
+
+      it "returns true without scanning further pages" do
+        expect(client.annotation_queue_item?(queue_id: "queue-123", object_id: "trace-abc")).to be(true)
+        expect(
+          a_request(:get, "#{base_url}/api/public/annotation-queues/queue-123/items")
+            .with(query: hash_including("page" => "2"))
+        ).not_to have_been_made
+      end
+    end
+
+    context "when the object has an item on a later page" do
+      before do
+        stub_items_page(page: 1, total_pages: 2,
+                        items: [{ "objectId" => "trace-other", "createdAt" => "2026-01-02T00:00:00Z" }])
+        stub_items_page(page: 2, total_pages: 2,
+                        items: [{ "objectId" => "trace-abc", "createdAt" => "2026-01-01T00:00:00Z" }])
+      end
+
+      it "returns true after scanning subsequent pages" do
+        expect(client.annotation_queue_item?(queue_id: "queue-123", object_id: "trace-abc")).to be(true)
+      end
+    end
+
+    context "when the object has no item in the queue" do
+      before { stub_items_page(page: 1, total_pages: 1, items: [{ "objectId" => "trace-other" }]) }
+
+      it "returns false" do
+        expect(client.annotation_queue_item?(queue_id: "queue-123", object_id: "trace-abc")).to be(false)
+      end
+    end
+
+    context "when the queue is empty" do
+      before { stub_items_page(page: 1, total_pages: 0, items: []) }
+
+      it "returns false without paginating" do
+        expect(client.annotation_queue_item?(queue_id: "queue-123", object_id: "trace-abc")).to be(false)
+      end
+    end
+
+    context "when network error occurs" do
+      before do
+        stub_request(:get, "#{base_url}/api/public/annotation-queues/queue-123/items")
+          .with(query: hash_including("page" => "1"))
+          .to_timeout
+      end
+
+      it "raises ApiError" do
+        expect do
+          client.annotation_queue_item?(queue_id: "queue-123", object_id: "trace-abc")
+        end.to raise_error(Langfuse::ApiError, /HTTP request failed/)
+      end
+    end
+
+    context "with max_age" do
+      it "stops scanning once the oldest item on a page is older than the cutoff" do
+        stub_items_page(
+          page: 1, total_pages: 3,
+          items: [{ "objectId" => "trace-other", "createdAt" => (Time.now - 100).iso8601 }]
+        )
+
+        result = client.annotation_queue_item?(queue_id: "queue-123", object_id: "trace-abc", max_age: 10)
+
+        expect(result).to be(false)
+        expect(
+          a_request(:get, "#{base_url}/api/public/annotation-queues/queue-123/items")
+            .with(query: hash_including("page" => "2"))
+        ).not_to have_been_made
+      end
+
+      it "still finds a match within the cutoff" do
+        stub_items_page(
+          page: 1, total_pages: 1,
+          items: [{ "objectId" => "trace-abc", "createdAt" => Time.now.iso8601 }]
+        )
+
+        result = client.annotation_queue_item?(queue_id: "queue-123", object_id: "trace-abc", max_age: 3600)
+
+        expect(result).to be(true)
+      end
+
+      it "scans the entire queue when max_age is nil" do
+        stub_items_page(
+          page: 1, total_pages: 2,
+          items: [{ "objectId" => "trace-other", "createdAt" => (Time.now - 1_000_000).iso8601 }]
+        )
+        stub_items_page(page: 2, total_pages: 2, items: [{ "objectId" => "trace-abc" }])
+
+        expect(client.annotation_queue_item?(queue_id: "queue-123", object_id: "trace-abc")).to be(true)
+      end
+    end
+  end
+
   describe "#delete_dataset_run" do
     let(:client) { described_class.new(valid_config) }
     let(:base_url) { valid_config.base_url }

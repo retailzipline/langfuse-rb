@@ -324,6 +324,23 @@ module Langfuse
       client.push_to_annotation_queue(queue_id: queue_id, object_id: object_id, object_type: object_type)
     end
 
+    # Check whether an object already has an item in an annotation queue, regardless
+    # of that item's status.
+    #
+    # @param queue_id [String] Annotation queue ID (required)
+    # @param object_id [String] ID of the trace, observation, or session to look for (required)
+    # @param max_age [Integer, nil] Only look at items created within this many seconds;
+    #   nil (default) scans the entire queue
+    # @return [Boolean] true if the object already has an item in the queue
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   Langfuse.annotation_queue_item?(queue_id: "queue-123", object_id: "trace-abc", max_age: 30 * 24 * 60 * 60)
+    def annotation_queue_item?(queue_id:, object_id:, max_age: nil)
+      client.annotation_queue_item?(queue_id: queue_id, object_id: object_id, max_age: max_age)
+    end
+
     # Create a score for the currently active observation (from OTel span)
     #
     # Extracts observation_id and trace_id from the active OpenTelemetry span.

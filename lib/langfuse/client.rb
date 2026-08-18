@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "forwardable"
+require "time"
 
 module Langfuse
   # Main client for Langfuse SDK
@@ -25,6 +26,9 @@ module Langfuse
 
     # @return [Integer] Default page size when fetching all dataset items
     DATASET_ITEMS_PAGE_SIZE = 50
+
+    # @return [Integer] Page size when scanning an annotation queue for an existing item
+    ANNOTATION_QUEUE_ITEMS_PAGE_SIZE = 100
 
     # @return [Config] The client configuration
     attr_reader :config
@@ -663,6 +667,32 @@ module Langfuse
       nil
     end
 
+    # Check whether an object already has an item in an annotation queue, regardless
+    # of that item's status. The list endpoint has no objectId filter and always
+    # returns items newest-first, so this scans pages and stops as soon as it finds
+    # a match, exhausts the queue, or (when max_age is given) reaches items older
+    # than the cutoff - bounding the scan on a queue with a long history.
+    #
+    # @param queue_id [String] Annotation queue ID (required)
+    # @param object_id [String] ID of the trace, observation, or session to look for (required)
+    # @param max_age [Integer, nil] Only look at items created within this many seconds;
+    #   nil (default) scans the entire queue
+    # @return [Boolean] true if the object already has an item in the queue
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   client.annotation_queue_item?(queue_id: "queue-123", object_id: "trace-abc", max_age: 30 * 24 * 60 * 60)
+    def annotation_queue_item?(queue_id:, object_id:, max_age: nil)
+      cutoff = Time.now - max_age if max_age
+
+      annotation_queue_pages(queue_id, cutoff) do |items|
+        return true if items.any? { |item| item["objectId"] == object_id }
+      end
+
+      false
+    end
+
     # Run an experiment against local data or a named dataset
     #
     # @param name [String] Experiment/run name (required)
@@ -744,6 +774,39 @@ module Langfuse
       fetch_all_paginated_data(limit: limit) do |page:, per_page:|
         api_client.list_dataset_runs_paginated(dataset_name: dataset_name, page: page, limit: per_page)
       end
+    end
+
+    # The list endpoint has no objectId filter, so this scans pages (largest page size
+    # first) and stops as soon as a match is found or (with a cutoff) items get too old.
+    def annotation_queue_pages(queue_id, cutoff)
+      page = 1
+
+      loop do
+        result = api_client.list_annotation_queue_items_paginated(
+          queue_id: queue_id,
+          page: page,
+          limit: ANNOTATION_QUEUE_ITEMS_PAGE_SIZE
+        )
+
+        items = result["data"] || []
+
+        yield(items)
+
+        break if past_annotation_queue_cutoff?(items, cutoff)
+
+        total_pages = result.dig("meta", "totalPages") || 1
+        break if page >= total_pages
+
+        page += 1
+      end
+    end
+
+    def past_annotation_queue_cutoff?(items, cutoff)
+      return false unless cutoff
+
+      oldest_item = items.last
+
+      oldest_item && Time.parse(oldest_item["createdAt"]) < cutoff
     end
 
     # Keep dataset collection pagination semantics in one place so edge cases

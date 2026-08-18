@@ -342,7 +342,20 @@ module Langfuse
     #   api_client.push_to_annotation_queue(queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE")
     def push_to_annotation_queue(queue_id:, object_id:, object_type:)
       payload = { objectId: object_id, objectType: object_type }
-      request(:post, "/api/public/annotation-queues/#{URI.encode_uri_component(queue_id)}/items", body: payload)
+      request(:post, annotation_queue_items_path(queue_id), body: payload)
+    end
+
+    # Full paginated response including "meta" for internal pagination use
+    #
+    # @api private
+    # @param queue_id [String] Annotation queue ID (required)
+    # @param page [Integer, nil] Optional page number for pagination
+    # @param limit [Integer, nil] Optional limit per page
+    # @return [Hash] Response hash with "data" array and "meta" pagination info
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    def list_annotation_queue_items_paginated(queue_id:, page: nil, limit: nil)
+      request(:get, annotation_queue_items_path(queue_id), params: { page: page, limit: limit }.compact)
     end
 
     # Fetch a dataset run by dataset and run name
@@ -667,6 +680,10 @@ module Langfuse
 
     def dataset_run_path(dataset_name:, run_name:)
       "#{dataset_runs_path(dataset_name)}/#{URI.encode_uri_component(run_name)}"
+    end
+
+    def annotation_queue_items_path(queue_id)
+      "/api/public/annotation-queues/#{URI.encode_uri_component(queue_id)}/items"
     end
 
     # Fetch a prompt from the API (without caching)
