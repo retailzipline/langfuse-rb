@@ -345,19 +345,6 @@ module Langfuse
       request(:post, annotation_queue_items_path(queue_id), body: payload)
     end
 
-    # Full paginated response including "meta" for internal pagination use
-    #
-    # @api private
-    # @param queue_id [String] Annotation queue ID (required)
-    # @param page [Integer, nil] Optional page number for pagination
-    # @param limit [Integer, nil] Optional limit per page
-    # @return [Hash] Response hash with "data" array and "meta" pagination info
-    # @raise [UnauthorizedError] if authentication fails
-    # @raise [ApiError] for other API errors
-    def list_annotation_queue_items_paginated(queue_id:, page: nil, limit: nil)
-      request(:get, annotation_queue_items_path(queue_id), params: { page: page, limit: limit }.compact)
-    end
-
     # Fetch a dataset run by dataset and run name
     #
     # @param dataset_name [String] Dataset name (required)
