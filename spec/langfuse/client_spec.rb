@@ -2445,6 +2445,116 @@ RSpec.describe Langfuse::Client do
     end
   end
 
+  describe "#list_scores" do
+    let(:client) { described_class.new(valid_config) }
+    let(:base_url) { valid_config.base_url }
+
+    it "returns an Enumerator without a block" do
+      page_response = { "data" => [{ "id" => "score-1" }, { "id" => "score-2" }], "meta" => {} }
+      stub_request(:get, "#{base_url}/api/public/v3/scores")
+        .with(query: hash_including("source" => "EVAL"))
+        .to_return(status: 200, body: page_response.to_json, headers: { "Content-Type" => "application/json" })
+
+      enumerator = client.list_scores(source: "EVAL")
+
+      expect(enumerator).to be_an(Enumerator)
+      expect(enumerator.map { |score| score["id"] }).to eq(%w[score-1 score-2])
+    end
+
+    context "with auto-pagination" do
+      it "yields scores from every page while meta.cursor keeps appearing" do
+        page1_response = {
+          "data" => [{ "id" => "score-1", "name" => "faithfulness" }],
+          "meta" => { "cursor" => "page-2" }
+        }
+        page2_response = {
+          "data" => [{ "id" => "score-2", "name" => "faithfulness" }],
+          "meta" => {}
+        }
+
+        stub_request(:get, "#{base_url}/api/public/v3/scores")
+          .with(query: hash_including("source" => "EVAL"))
+          .to_return(status: 200, body: page1_response.to_json,
+                     headers: { "Content-Type" => "application/json" })
+        stub_request(:get, "#{base_url}/api/public/v3/scores")
+          .with(query: hash_including("source" => "EVAL", "cursor" => "page-2"))
+          .to_return(status: 200, body: page2_response.to_json,
+                     headers: { "Content-Type" => "application/json" })
+
+        yielded = []
+        client.list_scores(source: "EVAL") { |score| yielded << score["id"] }
+        expect(yielded).to eq(%w[score-1 score-2])
+      end
+
+      it "treats a missing meta.cursor as the last page" do
+        single_page_response = { "data" => [{ "id" => "score-1", "name" => "faithfulness" }], "meta" => {} }
+
+        stub_request(:get, "#{base_url}/api/public/v3/scores")
+          .with(query: hash_including("source" => "EVAL"))
+          .to_return(status: 200, body: single_page_response.to_json,
+                     headers: { "Content-Type" => "application/json" })
+
+        yielded = []
+        client.list_scores(source: "EVAL") { |score| yielded << score["id"] }
+
+        expect(yielded).to eq(%w[score-1])
+        expect(
+          a_request(:get, "#{base_url}/api/public/v3/scores")
+            .with(query: hash_including("cursor" => anything))
+        ).not_to have_been_made
+      end
+
+      it "yields nothing when there is no data" do
+        empty_response = { "data" => [], "meta" => {} }
+
+        stub_request(:get, "#{base_url}/api/public/v3/scores")
+          .with(query: hash_including("source" => "EVAL"))
+          .to_return(status: 200, body: empty_response.to_json,
+                     headers: { "Content-Type" => "application/json" })
+
+        yielded = []
+        client.list_scores(source: "EVAL") { |score| yielded << score }
+
+        expect(yielded).to eq([])
+      end
+
+      it "returns nil" do
+        empty_response = { "data" => [], "meta" => {} }
+
+        stub_request(:get, "#{base_url}/api/public/v3/scores")
+          .with(query: hash_including("source" => "EVAL"))
+          .to_return(status: 200, body: empty_response.to_json,
+                     headers: { "Content-Type" => "application/json" })
+
+        result = client.list_scores(source: "EVAL") { |score| score }
+        expect(result).to be_nil
+      end
+
+      it "yields each page as it arrives instead of buffering every page first" do
+        events = []
+        page1_response = { "data" => [{ "id" => "score-1" }], "meta" => { "cursor" => "page-2" } }
+        page2_response = { "data" => [{ "id" => "score-2" }], "meta" => {} }
+
+        stub_request(:get, "#{base_url}/api/public/v3/scores")
+          .with(query: hash_including("source" => "EVAL"))
+          .to_return do
+            events << "request:page-one"
+            { status: 200, body: page1_response.to_json, headers: { "Content-Type" => "application/json" } }
+          end
+        stub_request(:get, "#{base_url}/api/public/v3/scores")
+          .with(query: hash_including("source" => "EVAL", "cursor" => "page-2"))
+          .to_return do
+            events << "request:page-two"
+            { status: 200, body: page2_response.to_json, headers: { "Content-Type" => "application/json" } }
+          end
+
+        client.list_scores(source: "EVAL") { |score| events << "yield:#{score['id']}" }
+
+        expect(events).to eq(%w[request:page-one yield:score-1 request:page-two yield:score-2])
+      end
+    end
+  end
+
   describe "#delete_dataset_run" do
     let(:client) { described_class.new(valid_config) }
     let(:base_url) { valid_config.base_url }

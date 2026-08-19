@@ -345,6 +345,38 @@ module Langfuse
       request(:post, annotation_queue_items_path(queue_id), body: payload)
     end
 
+    # Full single-page response including "meta" (with the next page's cursor) for the v3 scores
+    # endpoint. See {Client#list_scores} for the auto-paginating public interface.
+    #
+    # @api private
+    # @param name [String, Array<String>, nil] Score name(s) to filter by
+    # @param source [String, Array<String>, nil] Score source(s) to filter by ("API", "ANNOTATION", "EVAL")
+    # @param data_type [String, Array<String>, nil] Data type(s) to filter by (NUMERIC, BOOLEAN,
+    #   CATEGORICAL, TEXT, CORRECTION). Must be a single value when combined with value/value_min/value_max.
+    # @param value [String, Numeric, Array, nil] Exact value(s) to filter by (requires a single data_type)
+    # @param value_min [Numeric, nil] Inclusive lower bound (requires data_type: "NUMERIC")
+    # @param value_max [Numeric, nil] Inclusive upper bound (requires data_type: "NUMERIC")
+    # @param from_timestamp [Time, nil] Inclusive lower bound on the score timestamp
+    # @param to_timestamp [Time, nil] Exclusive upper bound on the score timestamp
+    # @param fields [String, Array<String>, nil] Extra field groups to include ("details", "subject", "annotation")
+    # @param limit [Integer, nil] Items per page (max 100, default 50)
+    # @param cursor [String, nil] Opaque cursor from a previous response's "meta.cursor"
+    # @return [Hash] Response hash with "data" array and "meta" (including "cursor" when more pages remain)
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    # rubocop:disable Metrics/ParameterLists
+    def list_scores_paginated(name: nil, source: nil, data_type: nil, value: nil, value_min: nil, value_max: nil,
+                              from_timestamp: nil, to_timestamp: nil, fields: nil, limit: nil, cursor: nil)
+      params = {
+        name: csv(name), source: csv(source), dataType: csv(data_type), value: csv(value),
+        valueMin: value_min, valueMax: value_max,
+        fromTimestamp: from_timestamp&.iso8601, toTimestamp: to_timestamp&.iso8601,
+        fields: csv(fields), limit: limit, cursor: cursor
+      }.compact
+      request(:get, "/api/public/v3/scores", params: params)
+    end
+    # rubocop:enable Metrics/ParameterLists
+
     # Fetch a dataset run by dataset and run name
     #
     # @param dataset_name [String] Dataset name (required)
@@ -671,6 +703,14 @@ module Langfuse
 
     def annotation_queue_items_path(queue_id)
       "/api/public/annotation-queues/#{URI.encode_uri_component(queue_id)}/items"
+    end
+
+    # The v3 scores endpoint takes comma-separated strings for its filter params,
+    # not repeated query params - wrap scalars so callers can pass either shape.
+    def csv(value)
+      return nil if value.nil?
+
+      Array(value).join(",")
     end
 
     # Fetch a prompt from the API (without caching)

@@ -308,6 +308,20 @@ module Langfuse
     end
     # rubocop:enable Metrics/ParameterLists
 
+    # Fetch a trace by ID
+    #
+    # @param id [String] Trace ID
+    # @return [Hash] The trace data
+    # @raise [NotFoundError] if the trace is not found
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   trace = Langfuse.get_trace("trace-uuid-123")
+    def get_trace(id)
+      client.get_trace(id)
+    end
+
     # Add a trace, observation, or session to an annotation queue for human review. The item
     # starts "PENDING" server-side - there is no reason to add an already-reviewed item.
     #
@@ -322,6 +336,21 @@ module Langfuse
     #   Langfuse.push_to_annotation_queue(queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE")
     def push_to_annotation_queue(queue_id:, object_id:, object_type:)
       client.push_to_annotation_queue(queue_id: queue_id, object_id: object_id, object_type: object_type)
+    end
+
+    # List scores (v3), auto-paginating across every cursor page and yielding each one.
+    #
+    # @see Client#list_scores for the full parameter list
+    # @yield [score] Invoked with each score hash as its page arrives
+    # @yieldparam score [Hash] a single score hash
+    # @return [nil, Enumerator] nil if a block is given; an Enumerator otherwise
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   Langfuse.list_scores(source: "EVAL", data_type: "BOOLEAN", value: "false") { |score| triage(score) }
+    def list_scores(**, &)
+      client.list_scores(**, &)
     end
 
     # Create a score for the currently active observation (from OTel span)

@@ -649,6 +649,35 @@ module Langfuse
       end
     end
 
+    # List scores (v3), auto-paginating across every cursor page and yielding each one as its
+    # page arrives. Without a block, returns an Enumerator - use {ApiClient#list_scores_paginated}
+    # directly for a single page's raw response.
+    #
+    # @param filters [Hash] See {ApiClient#list_scores_paginated} for the full filter parameter list
+    # @yield [score] Invoked with each score hash as its page arrives
+    # @yieldparam score [Hash] a single score hash
+    # @return [nil, Enumerator] nil if a block is given; an Enumerator otherwise
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   client.list_scores(source: "EVAL", data_type: "BOOLEAN", value: "false") { |score| triage(score) }
+    def list_scores(**filters, &block)
+      return to_enum(:list_scores, **filters) unless block
+
+      cursor = nil
+
+      loop do
+        result = api_client.list_scores_paginated(cursor: cursor, **filters)
+
+        (result["data"] || []).each(&block)
+
+        cursor = result.dig("meta", "cursor")
+
+        break unless cursor
+      end
+    end
+
     # Delete a dataset run by name
     #
     # @param dataset_name [String] Dataset name (required)

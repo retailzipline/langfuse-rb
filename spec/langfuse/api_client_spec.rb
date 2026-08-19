@@ -2468,6 +2468,92 @@ RSpec.describe Langfuse::ApiClient do
     end
   end
 
+  describe "#list_scores_paginated" do
+    context "with array-valued filters" do
+      it "joins them into comma-separated query params" do
+        stub_request(:get, "#{base_url}/api/public/v3/scores")
+          .with(query: hash_including("name" => "foo,bar", "source" => "EVAL,ANNOTATION"))
+          .to_return(status: 200, body: { "data" => [], "meta" => {} }.to_json,
+                     headers: { "Content-Type" => "application/json" })
+
+        api_client.list_scores_paginated(name: %w[foo bar], source: %w[EVAL ANNOTATION])
+
+        expect(
+          a_request(:get, "#{base_url}/api/public/v3/scores")
+            .with(query: hash_including("name" => "foo,bar", "source" => "EVAL,ANNOTATION"))
+        ).to have_been_made.once
+      end
+    end
+
+    context "when network error occurs" do
+      before do
+        stub_request(:get, "#{base_url}/api/public/v3/scores")
+          .with(query: hash_including("source" => "EVAL"))
+          .to_timeout
+      end
+
+      it "raises ApiError" do
+        expect do
+          api_client.list_scores_paginated(source: "EVAL")
+        end.to raise_error(Langfuse::ApiError, /HTTP request failed/)
+      end
+    end
+
+    it "returns the full hash including meta with the next cursor" do
+      response = { "data" => [], "meta" => { "limit" => 50, "cursor" => "next-page-cursor" } }
+      stub_request(:get, "#{base_url}/api/public/v3/scores")
+        .with(query: hash_including("source" => "EVAL"))
+        .to_return(status: 200, body: response.to_json, headers: { "Content-Type" => "application/json" })
+
+      result = api_client.list_scores_paginated(source: "EVAL")
+      expect(result["meta"]["cursor"]).to eq("next-page-cursor")
+    end
+
+    it "sends dataType, value, and timestamp filters correctly" do
+      stub_request(:get, "#{base_url}/api/public/v3/scores")
+        .with(query: hash_including(
+          "dataType" => "BOOLEAN", "value" => "false", "fromTimestamp" => "2026-01-01T00:00:00Z"
+        ))
+        .to_return(status: 200, body: { "data" => [], "meta" => {} }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+
+      api_client.list_scores_paginated(
+        data_type: "BOOLEAN", value: "false", from_timestamp: Time.parse("2026-01-01T00:00:00Z")
+      )
+
+      expect(
+        a_request(:get, "#{base_url}/api/public/v3/scores")
+          .with(query: hash_including("dataType" => "BOOLEAN", "value" => "false"))
+      ).to have_been_made.once
+    end
+
+    it "passes the cursor through for subsequent pages" do
+      stub_request(:get, "#{base_url}/api/public/v3/scores")
+        .with(query: hash_including("cursor" => "abc123"))
+        .to_return(status: 200, body: { "data" => [], "meta" => {} }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+
+      api_client.list_scores_paginated(cursor: "abc123")
+
+      expect(
+        a_request(:get, "#{base_url}/api/public/v3/scores").with(query: hash_including("cursor" => "abc123"))
+      ).to have_been_made.once
+    end
+
+    it "omits nil filters instead of sending them as empty strings" do
+      stub_request(:get, "#{base_url}/api/public/v3/scores")
+        .to_return(status: 200, body: { "data" => [], "meta" => {} }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+
+      api_client.list_scores_paginated
+
+      expect(
+        a_request(:get, "#{base_url}/api/public/v3/scores")
+          .with { |req| !req.uri.query.to_s.include?("name=") }
+      ).to have_been_made.once
+    end
+  end
+
   describe "#get_dataset_run" do
     let(:dataset_name) { "evaluation suite/qa" }
     let(:run_name) { "baseline v1/run-a" }

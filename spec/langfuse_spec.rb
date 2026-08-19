@@ -317,6 +317,26 @@ RSpec.describe Langfuse do
     end
   end
 
+  describe ".get_trace" do
+    it "forwards the trace id to client" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+
+      expect(client).to receive(:get_trace).with("trace-abc").and_return({ "id" => "trace-abc" })
+
+      result = described_class.get_trace("trace-abc")
+      expect(result).to eq({ "id" => "trace-abc" })
+    end
+
+    it "propagates errors from client#get_trace instead of swallowing them" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+      allow(client).to receive(:get_trace).and_raise(Langfuse::NotFoundError, "boom")
+
+      expect { described_class.get_trace("trace-abc") }.to raise_error(Langfuse::NotFoundError, "boom")
+    end
+  end
+
   describe ".push_to_annotation_queue" do
     it "forwards the full kwarg set to client" do
       client = instance_double(Langfuse::Client)
@@ -336,6 +356,30 @@ RSpec.describe Langfuse do
 
       expect do
         described_class.push_to_annotation_queue(queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE")
+      end.to raise_error(Langfuse::ApiError, "boom")
+    end
+  end
+
+  describe ".list_scores" do
+    it "forwards the full kwarg set and a given block to client" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+      allow(client).to receive(:list_scores)
+        .with(source: "EVAL", data_type: "BOOLEAN").and_yield({ "id" => "s1" })
+
+      yielded = nil
+      described_class.list_scores(source: "EVAL", data_type: "BOOLEAN") { |score| yielded = score }
+
+      expect(yielded).to eq({ "id" => "s1" })
+    end
+
+    it "propagates errors from client#list_scores instead of swallowing them" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+      allow(client).to receive(:list_scores).and_raise(Langfuse::ApiError, "boom")
+
+      expect do
+        described_class.list_scores(source: "EVAL") { |score| score }
       end.to raise_error(Langfuse::ApiError, "boom")
     end
   end
