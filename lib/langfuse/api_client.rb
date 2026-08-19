@@ -356,6 +356,7 @@ module Langfuse
     # @param value [String, Numeric, Array, nil] Exact value(s) to filter by (requires a single data_type)
     # @param value_min [Numeric, nil] Inclusive lower bound (requires data_type: "NUMERIC")
     # @param value_max [Numeric, nil] Inclusive upper bound (requires data_type: "NUMERIC")
+    # @param environment [String, Array<String>, nil] Environment(s) to filter by
     # @param from_timestamp [Time, nil] Inclusive lower bound on the score timestamp
     # @param to_timestamp [Time, nil] Exclusive upper bound on the score timestamp
     # @param fields [String, Array<String>, nil] Extra field groups to include ("details", "subject", "annotation")
@@ -366,10 +367,11 @@ module Langfuse
     # @raise [ApiError] for other API errors
     # rubocop:disable Metrics/ParameterLists
     def list_scores_paginated(name: nil, source: nil, data_type: nil, value: nil, value_min: nil, value_max: nil,
-                              from_timestamp: nil, to_timestamp: nil, fields: nil, limit: nil, cursor: nil)
+                              environment: nil, from_timestamp: nil, to_timestamp: nil, fields: nil, limit: nil,
+                              cursor: nil)
       params = {
         name: csv(name), source: csv(source), dataType: csv(data_type), value: csv(value),
-        valueMin: value_min, valueMax: value_max,
+        valueMin: value_min, valueMax: value_max, environment: csv(environment),
         fromTimestamp: from_timestamp&.iso8601, toTimestamp: to_timestamp&.iso8601,
         fields: csv(fields), limit: limit, cursor: cursor
       }.compact

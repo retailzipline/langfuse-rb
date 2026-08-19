@@ -2527,6 +2527,20 @@ RSpec.describe Langfuse::ApiClient do
       ).to have_been_made.once
     end
 
+    it "sends a comma-separated environment filter" do
+      stub_request(:get, "#{base_url}/api/public/v3/scores")
+        .with(query: hash_including("environment" => "production,staging"))
+        .to_return(status: 200, body: { "data" => [], "meta" => {} }.to_json,
+                   headers: { "Content-Type" => "application/json" })
+
+      api_client.list_scores_paginated(environment: %w[production staging])
+
+      expect(
+        a_request(:get, "#{base_url}/api/public/v3/scores")
+          .with(query: hash_including("environment" => "production,staging"))
+      ).to have_been_made.once
+    end
+
     it "passes the cursor through for subsequent pages" do
       stub_request(:get, "#{base_url}/api/public/v3/scores")
         .with(query: hash_including("cursor" => "abc123"))
