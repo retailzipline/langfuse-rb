@@ -372,6 +372,35 @@ module Langfuse
       client.push_to_annotation_queue(queue_id: queue_id, object_id: object_id, object_type: object_type)
     end
 
+    # Fetch a trace by ID
+    #
+    # @param id [String] Trace ID
+    # @return [Hash] The trace data
+    # @raise [NotFoundError] if the trace is not found
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   trace = Langfuse.get_trace("trace-uuid-123")
+    def get_trace(id)
+      client.get_trace(id)
+    end
+
+    # List scores (v3), auto-paginating across every cursor page and yielding each one.
+    #
+    # @see Client#list_all_scores for the full parameter list
+    # @yield [score] Invoked with each score hash as its page arrives
+    # @yieldparam score [Hash] a single score hash
+    # @return [nil, Enumerator] nil if a block is given; an Enumerator otherwise
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   Langfuse.list_all_scores(source: "EVAL", data_type: "BOOLEAN", value: "false") { |score| triage(score) }
+    def list_all_scores(**, &)
+      client.list_all_scores(**, &)
+    end
+
     # Create a score for the currently active observation (from OTel span)
     #
     # Extracts observation_id and trace_id from the active OpenTelemetry span.
