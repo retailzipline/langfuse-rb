@@ -131,6 +131,25 @@ RSpec.describe Langfuse::SpanProcessor do
       expect(span.attributes).not_to have_key(Langfuse::OtelAttributes::IS_APP_ROOT)
     end
 
+    it "marks a trace_id:-attached span as the application root" do
+      # Mirrors Langfuse.start_observation(trace_id:)'s internal shape: a synthetic,
+      # never-recorded parent SpanContext carries the caller-chosen trace ID, with no
+      # baggage claim (that only happens once the resulting observation runs its block).
+      trace_id = OpenTelemetry::Trace.generate_trace_id
+      parent_span_context = Langfuse::TraceId.send(:to_span_context, trace_id.unpack1("H*"))
+      parent_context = OpenTelemetry::Trace.context_with_span(
+        OpenTelemetry::Trace.non_recording_span(parent_span_context)
+      )
+      root = OpenTelemetry::Context.with_current(parent_context) do
+        tracer_provider.tracer(Langfuse::LANGFUSE_TRACER_NAME).start_span("root")
+      end
+
+      root.finish
+      span = exported_spans_by_name.fetch("root")
+
+      expect(span.attributes[Langfuse::OtelAttributes::IS_APP_ROOT]).to be(true)
+    end
+
     it "marks a root when gen_ai attributes are added after span start" do
       filtered_parent = tracer_provider.tracer("rack").start_span("request")
       parent_context = OpenTelemetry::Trace.context_with_span(filtered_parent)
