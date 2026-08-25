@@ -322,6 +322,157 @@ RSpec.describe Langfuse::ExperimentRunner do
       end
     end
 
+    context "with experiment attributes" do
+      let(:dataset_item) do
+        Langfuse::DatasetItemClient.new(
+          { "id" => "item-1", "datasetId" => "ds-1",
+            "input" => { "q" => "test" }, "expectedOutput" => { "a" => "expected" },
+            "metadata" => { "difficulty" => "easy" } },
+          client: mock_client
+        )
+      end
+
+      def captured_span_attributes
+        attributes = nil
+
+        yield(lambda do |_item|
+          attributes = OpenTelemetry::Trace.current_span.attributes
+          "a"
+        end)
+
+        attributes
+      end
+
+      it "stamps experiment id, name, description, dataset id, and item id on the root span" do
+        allow(mock_client).to receive(:create_dataset_run_item)
+          .and_return({ "datasetRunId" => "run-abc-123" })
+
+        attributes = captured_span_attributes do |task|
+          described_class.new(
+            client: mock_client, name: "ds-exp", items: [dataset_item], task: task,
+            run_name: "ds-exp - 2025-01-01T00:00:00Z", description: "my description"
+          ).execute
+        end
+
+        expect(attributes["langfuse.experiment.id"]).to eq("run-abc-123")
+        expect(attributes["langfuse.experiment.name"]).to eq("ds-exp - 2025-01-01T00:00:00Z")
+        expect(attributes["langfuse.experiment.description"]).to eq("my description")
+        expect(attributes["langfuse.experiment.dataset.id"]).to eq("ds-1")
+        expect(attributes["langfuse.experiment.item.id"]).to eq("item-1")
+      end
+
+      it "sets root_observation_id to the span's own id" do
+        allow(mock_client).to receive(:create_dataset_run_item)
+          .and_return({ "datasetRunId" => "run-abc-123" })
+
+        attributes = nil
+        span_id = nil
+        task = lambda { |_item|
+          span = OpenTelemetry::Trace.current_span
+          attributes = span.attributes
+          span_id = span.context.span_id.unpack1("H*")
+          "a"
+        }
+        described_class.new(
+          client: mock_client, name: "ds-exp", items: [dataset_item], task: task
+        ).execute
+
+        expect(attributes["langfuse.experiment.item.root_observation_id"]).to eq(span_id)
+      end
+
+      it "flattens run metadata and item metadata under their experiment prefixes" do
+        allow(mock_client).to receive(:create_dataset_run_item)
+          .and_return({ "datasetRunId" => "run-abc-123" })
+
+        attributes = captured_span_attributes do |task|
+          described_class.new(
+            client: mock_client, name: "ds-exp", items: [dataset_item], task: task,
+            metadata: { env: "test" }
+          ).execute
+        end
+
+        expect(attributes["langfuse.experiment.metadata.env"]).to eq("test")
+        expect(attributes["langfuse.experiment.item.metadata.difficulty"]).to eq("easy")
+      end
+
+      it "serializes the dataset item's expected_output" do
+        allow(mock_client).to receive(:create_dataset_run_item)
+          .and_return({ "datasetRunId" => "run-abc-123" })
+
+        attributes = captured_span_attributes do |task|
+          described_class.new(
+            client: mock_client, name: "ds-exp", items: [dataset_item], task: task
+          ).execute
+        end
+
+        expect(JSON.parse(attributes["langfuse.experiment.item.expected_output"])).to eq({ "a" => "expected" })
+      end
+
+      it "does not stamp experiment attributes when linking returns no dataset_run_id" do
+        allow(mock_client).to receive(:create_dataset_run_item).and_return({})
+
+        attributes = captured_span_attributes do |task|
+          described_class.new(
+            client: mock_client, name: "ds-exp", items: [dataset_item], task: task
+          ).execute
+        end
+
+        expect(attributes.keys.grep(/\Alangfuse\.experiment/)).to be_empty
+      end
+
+      it "stamps distinct item ids for every item in a multi-item run" do
+        items = [
+          Langfuse::DatasetItemClient.new(
+            { "id" => "item-1", "datasetId" => "ds-1", "input" => { "q" => "x" } },
+            client: mock_client
+          ),
+          Langfuse::DatasetItemClient.new(
+            { "id" => "item-2", "datasetId" => "ds-1", "input" => { "q" => "y" } },
+            client: mock_client
+          )
+        ]
+        allow(mock_client).to receive(:create_dataset_run_item)
+          .and_return({ "datasetRunId" => "run-abc-123" })
+
+        captured_item_ids = []
+        task = lambda { |_item|
+          captured_item_ids << OpenTelemetry::Trace.current_span.attributes["langfuse.experiment.item.id"]
+          "a"
+        }
+
+        described_class.new(client: mock_client, name: "ds-exp", items: items, task: task).execute
+
+        expect(captured_item_ids).to contain_exactly("item-1", "item-2")
+      end
+
+      it "propagates experiment attributes onto observations created during the task, e.g. a generation" do
+        allow(mock_client).to receive(:create_dataset_run_item)
+          .and_return({ "datasetRunId" => "run-abc-123" })
+
+        root_attributes = nil
+        generation_attributes = nil
+        task = lambda { |_item|
+          root_attributes = OpenTelemetry::Trace.current_span.attributes
+          Langfuse.observe("generation", as_type: :generation) do |generation|
+            generation_attributes = generation.otel_span.attributes
+          end
+          "a"
+        }
+
+        described_class.new(
+          client: mock_client, name: "ds-exp", items: [dataset_item], task: task,
+          run_name: "ds-exp - 2025-01-01T00:00:00Z"
+        ).execute
+
+        root_observation_id = root_attributes["langfuse.experiment.item.root_observation_id"]
+        expect(generation_attributes["langfuse.experiment.id"]).to eq("run-abc-123")
+        expect(generation_attributes["langfuse.experiment.name"]).to eq("ds-exp - 2025-01-01T00:00:00Z")
+        expect(generation_attributes["langfuse.experiment.dataset.id"]).to eq("ds-1")
+        expect(generation_attributes["langfuse.experiment.item.id"]).to eq("item-1")
+        expect(generation_attributes["langfuse.experiment.item.root_observation_id"]).to eq(root_observation_id)
+      end
+    end
+
     context "when task fails" do
       let(:items) do
         [

@@ -16,6 +16,8 @@ module Langfuse
     # @param metadata [Hash] metadata set on the root observation and trace
     # @param task [Proc] the callable to execute — receives the span
     # @yield [span, trace_id] optional pre-task hook (e.g., dataset run linking)
+    # @yieldreturn [Hash, nil] attributes (see {Propagation::SPAN_KEY_MAP}) to propagate onto every
+    #   observation created while the task runs. Any non-Hash return value (including nil) propagates nothing.
     # @return [Array<(Object, String, String, StandardError | nil)>] output, trace_id, observation_id, error
     def self.call(trace_name:, input:, task:, metadata: {})
       trace_id = nil
@@ -27,13 +29,23 @@ module Langfuse
         trace_id = span.trace_id
         observation_id = span.id
         Langfuse.propagate_attributes(trace_name: trace_name, metadata: metadata) do
-          yield(span, trace_id) if block_given?
-          output, task_error = execute_task(span, task)
+          propagated_attributes = yield(span, trace_id) if block_given?
+          output, task_error = call_task(span, task, propagated_attributes)
         end
       end
 
       [output, trace_id, observation_id, task_error]
     end
+
+    # @api private
+    def self.call_task(span, task, propagated_attributes)
+      return execute_task(span, task) unless propagated_attributes.is_a?(Hash)
+
+      Propagation._propagate_attributes(propagated_attributes, as_baggage: false) do
+        execute_task(span, task)
+      end
+    end
+    private_class_method :call_task
 
     # @api private
     def self.execute_task(span, task)

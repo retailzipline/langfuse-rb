@@ -81,7 +81,7 @@ module Langfuse
         task: ->(_span) { @task.call(item) }
       ) do |span, trace_id|
         # Link before running task — server accepts forward-referenced trace IDs
-        link_to_dataset_run(item, trace_id, span.id) if item.is_a?(DatasetItemClient)
+        link_to_dataset_run(item, trace_id, span) if item.is_a?(DatasetItemClient)
       end
     end
 
@@ -139,19 +139,45 @@ module Langfuse
     end
 
     # Invariant: all items in a single run belong to the same dataset.
-    def link_to_dataset_run(item, trace_id, observation_id)
+    def link_to_dataset_run(item, trace_id, span)
       response = @client.create_dataset_run_item(
         dataset_item_id: item.id, run_name: @run_name,
-        trace_id: trace_id, observation_id: observation_id,
+        trace_id: trace_id, observation_id: span.id,
         metadata: @metadata, run_description: @description
       )
+
+      dataset_run_id = response&.dig("datasetRunId")
+
       unless @dataset_run_id
-        @dataset_run_id = response&.dig("datasetRunId")
+        @dataset_run_id = dataset_run_id
         @dataset_id = item.dataset_id if @dataset_run_id
       end
-      response
+
+      dataset_run_id && stamp_experiment_attributes(span, item: item, dataset_run_id: dataset_run_id)
     rescue StandardError => e
       @logger.warn("Dataset run item linking failed: #{e.message}")
+      nil
+    end
+
+    # Marks this item's root span as an experiment item, so the Experiments dashboard
+    # recognizes it - the dataset-run-item link above is a separate, still-required record.
+    # Returns the subset of attributes that must also propagate onto the task's descendant
+    # observations (e.g. the LLM generation), since evaluation rules key off those directly.
+    def stamp_experiment_attributes(span, item:, dataset_run_id:)
+      span.current_span.add_attributes({
+        OtelAttributes::EXPERIMENT_DESCRIPTION => @description,
+        OtelAttributes::EXPERIMENT_ITEM_EXPECTED_OUTPUT => OtelAttributes.serialize(item.expected_output),
+        **OtelAttributes.flatten_metadata(@metadata, OtelAttributes::EXPERIMENT_METADATA),
+        **OtelAttributes.flatten_metadata(item_metadata(item), OtelAttributes::EXPERIMENT_ITEM_METADATA)
+      }.compact)
+
+      {
+        "experiment_id" => dataset_run_id,
+        "experiment_name" => @run_name,
+        "experiment_dataset_id" => item.dataset_id,
+        "experiment_item_id" => item.id,
+        "experiment_item_root_observation_id" => span.id
+      }.compact
     end
 
     def flush_all
