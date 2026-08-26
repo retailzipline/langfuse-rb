@@ -67,6 +67,7 @@ require_relative "langfuse/prompt_cache_coordinator"
 require_relative "langfuse/cache_warmer"
 require_relative "langfuse/prompt_cache_events"
 require_relative "langfuse/api_client"
+require_relative "langfuse/resilient_metrics_reporter"
 require_relative "langfuse/span_filter"
 require_relative "langfuse/sampling"
 require_relative "langfuse/otel_span_masking"
@@ -192,6 +193,7 @@ module Langfuse
       ExitHook.disable
       client.shutdown if @client
       OtelSetup.shutdown(timeout: timeout)
+      ResilientMetricsReporter.wrap(configuration.metrics_reporter, logger: configuration.logger)&.shutdown
     end
 
     # Force flush all pending traces
@@ -355,6 +357,51 @@ module Langfuse
       )
     end
     # rubocop:enable Metrics/ParameterLists
+
+    # Add a trace, observation, or session to an annotation queue for human review. The item
+    # starts "PENDING" server-side - there is no reason to add an already-reviewed item.
+    #
+    # @param queue_id [String] Annotation queue ID (required)
+    # @param object_id [String] ID of the trace, observation, or session to add (required)
+    # @param object_type [String] One of "TRACE", "OBSERVATION", or "SESSION" (required)
+    # @return [Hash] The created annotation queue item data
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   Langfuse.push_to_annotation_queue(queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE")
+    def push_to_annotation_queue(queue_id:, object_id:, object_type:)
+      client.push_to_annotation_queue(queue_id: queue_id, object_id: object_id, object_type: object_type)
+    end
+
+    # Fetch a trace by ID
+    #
+    # @param id [String] Trace ID
+    # @return [Hash] The trace data
+    # @raise [NotFoundError] if the trace is not found
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   trace = Langfuse.get_trace("trace-uuid-123")
+    def get_trace(id)
+      client.get_trace(id)
+    end
+
+    # List scores (v3), auto-paginating across every cursor page and yielding each one.
+    #
+    # @see Client#list_all_scores for the full parameter list
+    # @yield [score] Invoked with each score hash as its page arrives
+    # @yieldparam score [Hash] a single score hash
+    # @return [nil, Enumerator] nil if a block is given; an Enumerator otherwise
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   Langfuse.list_all_scores(source: "EVAL", data_type: "BOOLEAN", value: "false") { |score| triage(score) }
+    def list_all_scores(**, &)
+      client.list_all_scores(**, &)
+    end
 
     # Create a score for the currently active observation (from OTel span)
     #

@@ -55,6 +55,7 @@ module Langfuse
     # @!method list_datasets(page: nil, limit: nil)
     # @!method get_dataset_run(dataset_name:, run_name:)
     # @!method create_dataset_run_item(**)
+    # @!method push_to_annotation_queue(**)
     def_delegators :api_client,
                    :list_prompts,
                    :invalidate_prompt_cache,
@@ -70,7 +71,8 @@ module Langfuse
                    :list_scores,
                    :list_datasets,
                    :get_dataset_run,
-                   :create_dataset_run_item
+                   :create_dataset_run_item,
+                   :push_to_annotation_queue
 
     # Initialize a new Langfuse client
     #
@@ -652,6 +654,35 @@ module Langfuse
         fetch_dataset_runs_page(dataset_name: dataset_name, page: page, limit: limit)
       else
         fetch_all_dataset_runs(dataset_name: dataset_name, limit: limit)
+      end
+    end
+
+    # List scores (v3), auto-paginating across every cursor page and yielding each one as its
+    # page arrives. Without a block, returns an Enumerator - use {ApiClient#list_scores} directly
+    # for a single page's raw response.
+    #
+    # @param filters [Hash] See {ApiClient#list_scores} for the full filter parameter list
+    # @yield [score] Invoked with each score hash as its page arrives
+    # @yieldparam score [Hash] a single score hash
+    # @return [nil, Enumerator] nil if a block is given; an Enumerator otherwise
+    # @raise [UnauthorizedError] if authentication fails
+    # @raise [ApiError] for other API errors
+    #
+    # @example
+    #   client.list_all_scores(source: "EVAL", data_type: "BOOLEAN", value: "false") { |score| triage(score) }
+    def list_all_scores(**filters, &block)
+      return to_enum(:list_all_scores, **filters) unless block
+
+      cursor = nil
+
+      loop do
+        result = api_client.list_scores(cursor: cursor, **filters)
+
+        (result["data"] || []).each(&block)
+
+        cursor = result.dig("meta", "cursor")
+
+        break unless cursor
       end
     end
 

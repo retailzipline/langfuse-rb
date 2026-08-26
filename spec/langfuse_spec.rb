@@ -275,6 +275,26 @@ RSpec.describe Langfuse do
       expect(Langfuse::OtelSetup).to receive(:shutdown).with(timeout: 10)
       described_class.shutdown(timeout: 10)
     end
+
+    it "shuts down a metrics reporter that implements it" do
+      reporter = double("reporter with shutdown",
+                        add_to_counter: nil, record_value: nil, observe_value: nil, shutdown: nil)
+      described_class.configuration.metrics_reporter = reporter
+
+      described_class.shutdown
+
+      expect(reporter).to have_received(:shutdown)
+    end
+
+    it "does not raise when the metrics reporter has no shutdown method" do
+      reporter = instance_double(
+        OpenTelemetry::SDK::Trace::Export::MetricsReporter,
+        add_to_counter: nil, record_value: nil, observe_value: nil
+      )
+      described_class.configuration.metrics_reporter = reporter
+
+      expect { described_class.shutdown }.not_to raise_error
+    end
   end
 
   describe "disabled telemetry" do
@@ -490,6 +510,73 @@ RSpec.describe Langfuse do
       expect do
         described_class.create_score!(name: "quality", value: 0.85, trace_id: "trace-123")
       end.to raise_error(Langfuse::ApiError, "API request failed (500): boom")
+    end
+  end
+
+  describe ".push_to_annotation_queue" do
+    it "forwards the full kwarg set to client" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+
+      expect(client).to receive(:push_to_annotation_queue).with(
+        queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE"
+      )
+
+      described_class.push_to_annotation_queue(queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE")
+    end
+
+    it "propagates errors from client#push_to_annotation_queue instead of swallowing them" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+      allow(client).to receive(:push_to_annotation_queue).and_raise(Langfuse::ApiError, "boom")
+
+      expect do
+        described_class.push_to_annotation_queue(queue_id: "queue-123", object_id: "trace-abc", object_type: "TRACE")
+      end.to raise_error(Langfuse::ApiError, "boom")
+    end
+  end
+
+  describe ".get_trace" do
+    it "forwards the trace id to client" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+
+      expect(client).to receive(:get_trace).with("trace-abc").and_return({ "id" => "trace-abc" })
+
+      result = described_class.get_trace("trace-abc")
+      expect(result).to eq({ "id" => "trace-abc" })
+    end
+
+    it "propagates errors from client#get_trace instead of swallowing them" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+      allow(client).to receive(:get_trace).and_raise(Langfuse::NotFoundError, "boom")
+
+      expect { described_class.get_trace("trace-abc") }.to raise_error(Langfuse::NotFoundError, "boom")
+    end
+  end
+
+  describe ".list_all_scores" do
+    it "forwards the full kwarg set and a given block to client" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+      allow(client).to receive(:list_all_scores)
+        .with(source: "EVAL", data_type: "BOOLEAN").and_yield({ "id" => "s1" })
+
+      yielded = nil
+      described_class.list_all_scores(source: "EVAL", data_type: "BOOLEAN") { |score| yielded = score }
+
+      expect(yielded).to eq({ "id" => "s1" })
+    end
+
+    it "propagates errors from client#list_all_scores instead of swallowing them" do
+      client = instance_double(Langfuse::Client)
+      allow(described_class).to receive(:client).and_return(client)
+      allow(client).to receive(:list_all_scores).and_raise(Langfuse::ApiError, "boom")
+
+      expect do
+        described_class.list_all_scores(source: "EVAL") { |score| score }
+      end.to raise_error(Langfuse::ApiError, "boom")
     end
   end
 

@@ -39,7 +39,12 @@ module Langfuse
       "metadata" => OtelAttributes::TRACE_METADATA,
       "trace_name" => OtelAttributes::TRACE_NAME,
       "release" => OtelAttributes::RELEASE,
-      "environment" => OtelAttributes::ENVIRONMENT
+      "environment" => OtelAttributes::ENVIRONMENT,
+      "experiment_id" => OtelAttributes::EXPERIMENT_ID,
+      "experiment_name" => OtelAttributes::EXPERIMENT_NAME,
+      "experiment_dataset_id" => OtelAttributes::EXPERIMENT_DATASET_ID,
+      "experiment_item_id" => OtelAttributes::EXPERIMENT_ITEM_ID,
+      "experiment_item_root_observation_id" => OtelAttributes::EXPERIMENT_ITEM_ROOT_OBSERVATION_ID
     }.freeze
 
     # OpenTelemetry context keys for propagated attributes

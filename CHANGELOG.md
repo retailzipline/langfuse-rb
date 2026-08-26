@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `ApiClient#push_to_annotation_queue`, `Client#push_to_annotation_queue`, and `Langfuse.push_to_annotation_queue` — adds a trace, observation, or session to an annotation queue for human review.
+- `Langfuse.get_trace` — top-level wrapper for the existing `Client#get_trace`.
+- `Client#list_all_scores` and `Langfuse.list_all_scores` — auto-paginating wrapper around `ApiClient#list_scores` that yields every score across all cursor pages (or returns an `Enumerator` without a block).
+
 ## [0.12.0] - 2026-08-20
 
 ### Changed

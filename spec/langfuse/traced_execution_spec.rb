@@ -156,5 +156,40 @@ RSpec.describe Langfuse::TracedExecution do
       expect(error).to be_a(StandardError)
       expect(error.message).to eq("task failed")
     end
+
+    it "propagates attributes returned by the pre-task hook onto the root span and its children" do
+      root_attributes = nil
+      child_attributes = nil
+
+      described_class.call(
+        trace_name: "test-trace",
+        input: {},
+        task: lambda { |span|
+          root_attributes = span.otel_span.attributes.dup
+          span.start_observation("child") do |child|
+            child_attributes = child.otel_span.attributes.dup
+          end
+        }
+      ) { |_span, _trace_id| { "experiment_id" => "run-abc-123" } }
+
+      expect(root_attributes["langfuse.experiment.id"]).to eq("run-abc-123")
+      expect(child_attributes["langfuse.experiment.id"]).to eq("run-abc-123")
+    end
+
+    it "propagates nothing when the pre-task hook returns nil" do
+      child_attributes = nil
+
+      described_class.call(
+        trace_name: "test-trace",
+        input: {},
+        task: lambda { |span|
+          span.start_observation("child") do |child|
+            child_attributes = child.otel_span.attributes.dup
+          end
+        }
+      ) { |_span, _trace_id| nil }
+
+      expect(child_attributes).not_to have_key("langfuse.experiment.id")
+    end
   end
 end
